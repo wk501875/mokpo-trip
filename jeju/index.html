@@ -179,6 +179,16 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--sun);outline-offset
   .tabs button{font-size:17px}
 }
 @media (prefers-reduced-motion:no-preference){.chip,.btn,.cta{transition:background .15s,color .15s}}
+#kmap{position:absolute;inset:0;z-index:0}
+.mapctl,.maplegend,.maphint{z-index:3}
+.kpin{all:unset;cursor:pointer;display:flex;align-items:center;gap:4px;margin-left:-8px;font:500 12px/1.3 "Noto Sans KR",sans-serif;color:#24395A}
+.kpin i{flex:none;width:10px;height:10px;border-radius:50%;background:#fff;border:3px solid var(--c);box-shadow:0 1px 4px rgba(20,40,70,.35)}
+.kpin.off i{border-style:dashed}
+.kpin.sel i{width:14px;height:14px;margin-left:-2px;background:var(--c)}
+.kpin span{background:rgba(255,255,255,.94);padding:1px 6px;border-radius:8px;white-space:nowrap;box-shadow:0 1px 3px rgba(20,40,70,.2)}
+.kpin.sel span{background:#24395A;color:#fff}
+#kmap.far .kpin:not(.sel) span{display:none}
+.kpoi{background:#24395A;color:#fff;font:700 12px/1 "Noto Sans KR",sans-serif;padding:5px 9px;border-radius:10px;border:2px solid #fff;margin-bottom:4px;box-shadow:0 2px 6px rgba(20,40,70,.35)}
 .mk text{font-family:"Noto Sans KR",sans-serif;font-weight:500;fill:#24395A;paint-order:stroke;stroke:#fff;stroke-linejoin:round;pointer-events:none}
 #map.far .mk text{display:none}
 .bar .side{width:84px}
@@ -247,6 +257,7 @@ button:focus-visible,a:focus-visible{outline:2px solid var(--sun);outline-offset
     </div>
     <div class="mapwrap" id="mapwrap">
       <svg id="map" role="img" aria-label="제주 저장 장소 지도"></svg>
+      <div id="kmap" hidden></div>
       <div class="maphint" id="maphint">끌어서 이동 · 두 손가락으로 확대</div>
       <div class="mapctl">
         <button type="button" id="zin" aria-label="확대"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg></button>
@@ -549,6 +560,7 @@ const pinOf = n => M().pins[n];
 
 
 function buildMap(){
+  if (KAKAO) { kBuild(); return; }
   const m = M();
   let g = `<defs><filter id="glow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2"/></filter></defs>`;
   g += `<image href="${m.img}" x="0" y="0" width="${m.w}" height="${m.h}" preserveAspectRatio="none"/>`;
@@ -700,14 +712,15 @@ svgEl.addEventListener("wheel", e => {
 }, {passive:false});
 svgEl.addEventListener("keydown", e => { const m = e.target.closest(".mk"); if (m && (e.key==="Enter"||e.key===" ")) { e.preventDefault(); showInfo(+m.dataset.pi); } });
 
-document.getElementById("zin").addEventListener("click", () => { animateTo({...view, s:view.s*1.8}); hideHint(); });
-document.getElementById("zout").addEventListener("click", () => { animateTo({...view, s:view.s/1.8}); hideHint(); });
-document.getElementById("zfit").addEventListener("click", () => animateTo(fitAll()));
-document.getElementById("zold").addEventListener("click", () => animateTo(fitNames(OLDTOWN)));
+document.getElementById("zin").addEventListener("click", () => { if (KAKAO) { kmap.setLevel(kmap.getLevel()-1, {animate:true}); return; } animateTo({...view, s:view.s*1.8}); hideHint(); });
+document.getElementById("zout").addEventListener("click", () => { if (KAKAO) { kmap.setLevel(kmap.getLevel()+1, {animate:true}); return; } animateTo({...view, s:view.s/1.8}); hideHint(); });
+document.getElementById("zfit").addEventListener("click", () => KAKAO ? kFit(kAll()) : animateTo(fitAll()));
+document.getElementById("zold").addEventListener("click", () => KAKAO ? kFit(OLDTOWN) : animateTo(fitNames(OLDTOWN)));
 document.getElementById("mday").addEventListener("click", e => { const b = e.target.closest("[data-md]"); if (!b) return; mday = b.dataset.md;
   document.querySelectorAll("#mday button").forEach(x=>x.setAttribute("aria-pressed", x===b));
   buildMap();
-  if (mday !== "all"){ const names = ROUTE[mday].filter(n => pinOf(n)); if (names.length > 1) animateTo(fitNames(names)); }
+  if (mday !== "all"){ const names = ROUTE[mday].filter(n => pinOf(n)); if (names.length > 1) KAKAO ? kFit(names) : animateTo(fitNames(names)); }
+  else if (KAKAO) kFit(kAll());
 });
 
 function showInfo(i){
@@ -717,6 +730,77 @@ function showInfo(i){
   box.className = "pinfo";
   box.innerHTML = `<span class="ic">${ICONS[CAT_IC[p[0]]]}</span><span class="pt"><span class="pn">${esc(p[1])}</span><span class="pa">${esc(p[2])}</span></span><span class="pd"><span class="dtag ${t[0]}">${t[1]}</span><a href="https://map.kakao.com/link/search/${q}" target="_blank" rel="noopener">카카오맵</a></span>`;
 }
+
+
+// 카카오맵: 키는 wk501875.github.io 에서만 동작해요. 못 불러오면 위의 손그림 지도를 그대로 써요
+const KAKAO_KEY = "8d553a4c3293ebbdf38348349d998511";
+const GEO = {"우진해장국": [33.5112, 126.52], "올래국수 본점": [33.4893, 126.4908], "장수물식당": [33.4878, 126.4922], "제주김만복김밥&고기국수": [33.496, 126.52], "똥보아저씨": [33.33, 126.205], "영자네고깃집": [33.392, 126.278], "흑생": [33.483, 126.406], "엄지흑돼지": [33.46, 126.342], "협재더꽃돈 본점": [33.408, 126.265], "제주돗": [33.335, 126.22], "수눌음": [33.217, 126.251], "숙성도 제주본점": [33.4868, 126.4888], "돈사돈 본관": [33.48, 126.474], "솔지식당": [33.487, 126.476], "탐라우돈정육식당": [33.4852, 126.4898], "고깃집돈누리": [33.4875, 126.4955], "현옥식당": [33.5045, 126.513], "잘도식당": [33.516, 126.5145], "외도탑부평": [33.49, 126.43], "착한제주고등어": [33.5122, 126.5285], "동진식당": [33.5113, 126.5262], "소원김밥": [33.253, 126.622], "제주오쿠다 2호점": [33.483, 126.47], "홀츠 애월": [33.443, 126.36], "제주당": [33.38, 126.32], "베이크하우스 운포피우": [33.372, 126.368], "슬로보트아뜰리에": [33.4885, 126.401], "꼬떼웨스트": [33.342, 126.19], "오설록 티뮤지엄": [33.306, 126.2895], "어승생악": [33.392, 126.496], "새별오름": [33.366, 126.357], "금오름": [33.3557, 126.3053], "제주양떼목장": [33.42, 126.408], "도치돌목장": [33.4215, 126.4045], "아르떼뮤지엄 제주": [33.396, 126.345], "하이산 제주플래그십스토어": [33.462, 126.33], "성이시돌목장": [33.348, 126.317], "협재해수욕장": [33.394, 126.239], "한림수협 수산물시장": [33.414, 126.268], "신창풍차해안도로": [33.346, 126.168], "제주산방산탄산온천": [33.245, 126.306], "영성수산": [33.215, 126.25], "홍마트 모슬포점": [33.219, 126.252], "제주동문시장": [33.5115, 126.5265], "숙소": [33.443598, 126.4040919], "제주공항": [33.507, 126.493]};
+const FIXED = new Set(["숙소","제주공항"]);
+const GKEY = "jeju-geo-v1";
+let KAKAO = false, kmap = null, kObjs = [], geo = {};
+try { geo = JSON.parse(localStorage.getItem(GKEY) || "{}") || {}; } catch(e) { geo = {}; }
+const geoOf = n => (!FIXED.has(n) && geo[n]) || GEO[n];
+const kLL = n => { const g = geoOf(n); return new kakao.maps.LatLng(g[0], g[1]); };
+const kAll = () => Object.keys(GEO).filter(n => n !== "소원김밥");
+function km(a, b){ const r = Math.PI/180, x = (b[1]-a[1])*r*Math.cos((a[0]+b[0])/2*r), y = (b[0]-a[0])*r; return Math.hypot(x, y)*6371; }
+function kFit(names){ const b = new kakao.maps.LatLngBounds(); names.filter(n => GEO[n]).forEach(n => b.extend(kLL(n))); kmap.setBounds(b, 50, 30, 50, 30); }
+function kLabels(){ document.getElementById("kmap").classList.toggle("far", kmap.getLevel() > 8); }
+function kBuild(){
+  kObjs.forEach(o => o.setMap(null)); kObjs = [];
+  if (mday !== "all"){
+    const path = ROUTE[mday].filter(n => GEO[n]).map(kLL);
+    kObjs.push(new kakao.maps.Polyline({map:kmap, path, strokeWeight:7, strokeColor:"#FFFFFF", strokeOpacity:.95}));
+    kObjs.push(new kakao.maps.Polyline({map:kmap, path, strokeWeight:4, strokeColor:DAYCOL[mday], strokeOpacity:.9}));
+  }
+  PLACES.forEach((p,i) => {
+    if (!GEO[p[1]] || (mday !== "all" && !ROUTE[mday].includes(p[1]))) return;
+    const el = document.createElement("button");
+    el.type = "button"; el.className = "kpin" + (p[3]==="off" ? " off" : "") + (msel===i ? " sel" : "");
+    el.style.setProperty("--c", DAYCOL[p[3]]==="#FFFFFF" ? "#5B6B82" : DAYCOL[p[3]]);
+    el.innerHTML = `<i></i><span>${esc(p[1])}</span>`;
+    el.addEventListener("click", () => showInfo(i));
+    kObjs.push(new kakao.maps.CustomOverlay({map:kmap, position:kLL(p[1]), content:el, xAnchor:0, yAnchor:.5, zIndex: msel===i ? 6 : 3, clickable:true}));
+  });
+  [["숙소","숙소"],["제주공항","공항"]].forEach(([k,label]) => {
+    const el = document.createElement("div"); el.className = "kpoi"; el.textContent = label;
+    kObjs.push(new kakao.maps.CustomOverlay({map:kmap, position:kLL(k), content:el, yAnchor:1, zIndex:5}));
+  });
+  kLabels();
+}
+// 저장한 장소 이름으로 카카오맵에서 찾아 정확한 위치로 옮겨요 (대략 위치에서 15km 안의 결과만 써요)
+function kGeocode(){
+  const ps = new kakao.maps.services.Places();
+  const todo = PLACES.filter(p => !geo[p[1]] && p[4] !== "폐업").map(p => p[1]);
+  let k = 0, found = 0;
+  const next = () => {
+    if (k >= todo.length){ if (found) { try { localStorage.setItem(GKEY, JSON.stringify(geo)); } catch(e) {} kBuild(); } return; }
+    const n = todo[k++], a = GEO[n];
+    ps.keywordSearch(n, (data, status) => {
+      if (status === kakao.maps.services.Status.OK){
+        const d = data.find(d => km(a, [+d.y, +d.x]) < 15);
+        if (d){ geo[n] = [+d.y, +d.x]; found++; }
+      }
+      next();
+    }, {location: new kakao.maps.LatLng(a[0], a[1]), radius: 20000});
+  };
+  next();
+}
+function kInit(){
+  const box = document.getElementById("kmap");
+  box.hidden = false; svgEl.style.visibility = "hidden"; document.getElementById("maphint").hidden = true;
+  kmap = new kakao.maps.Map(box, {center: new kakao.maps.LatLng(33.40, 126.35), level: 10});
+  KAKAO = true;
+  kakao.maps.event.addListener(kmap, "zoom_changed", kLabels);
+  kBuild(); kFit(kAll()); kGeocode();
+  document.querySelector(".mapnote").textContent = "카카오맵에서 장소 이름으로 위치를 찾아 핀을 찍었어요. 이름이 달라 못 찾은 곳은 대략 위치예요.";
+  new ResizeObserver(() => kmap.relayout()).observe(box);
+}
+(function(){
+  const s = document.createElement("script");
+  s.src = `https://dapi.kakao.com/v2/maps/sdk.js?appkey=${KAKAO_KEY}&libraries=services&autoload=false`;
+  s.onload = () => { try { kakao.maps.load(kInit); } catch(e) {} };
+  document.head.appendChild(s);
+})();
 
 
 measure();
